@@ -60,7 +60,7 @@ jobs:
       - name: Merkezi Depoya (Git) Yukle ve DB Guncelle
         env:
           GH_TOKEN: ${{ secrets.BREAKC_TOKEN }}
-          TARGET_REPO: ${{ vars.TARGET_REPO }}
+          TARGET_REPO: ${{ github.repository_owner }}/base-repo
         run: |
           if ! ls /out/*.pkg.tar.zst 1> /dev/null 2>&1; then
             echo "Yuklenecek paket bulunamadi."
