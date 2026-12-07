@@ -34,6 +34,7 @@ jobs:
           GH_TOKEN: ${{ secrets.BREAKC_TOKEN }}
           TARGET_REPO: ${{ github.repository_owner }}/base-${{ matrix.arch }}
         run: |
+          export GIT_TERMINAL_PROMPT=0
           HOST="github.com"
           git clone --depth 1 "https://x-access-token:${GH_TOKEN}@${HOST}/${TARGET_REPO}.git" /storage
           mkdir -p /out
@@ -62,7 +63,10 @@ jobs:
             echo "=== DERLENIYOR: $pkg ($UPSTREAM_VER) [${{ matrix.arch }}] ==="
             mkdir -p /build && cd /build
             rm -rf "$pkg"
-            pkgctl repo clone --protocol=https "$pkg"
+            if ! pkgctl repo clone --protocol=https "$pkg"; then
+              echo "UYARI: $pkg klonlanamadi (split paket olabilir), geciliyor..."
+              continue
+            fi
             cd "$pkg"
 
             sed -i "s/pkgdesc=\"\(.*\)\"/pkgdesc=\"\1 [x86-64-${{ matrix.arch }}]\"/" PKGBUILD
@@ -100,6 +104,7 @@ jobs:
           cp "base-${{ matrix.arch }}.db.tar.gz" "base-${{ matrix.arch }}.db"
           cp "base-${{ matrix.arch }}.files.tar.gz" "base-${{ matrix.arch }}.files"
 
+          cd /storage
           git add .
           git commit -m "Update ${{ matrix.arch }} packages via breakc" || exit 0
 
