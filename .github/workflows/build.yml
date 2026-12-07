@@ -1,11 +1,11 @@
-name: BreakC Package Compiler
+name: BreakC Smart Incremental Compiler
 
 on:
   push:
     paths: ['packages.txt']
   workflow_dispatch:
   schedule:
-    - cron: '0 */12 * * *'
+    - cron: '0 */4 * * *'
 
 jobs:
   build:
@@ -29,20 +29,39 @@ jobs:
           pacman-key --populate archlinux
           pacman -Syu --noconfirm git devtools sudo base-devel
 
-      - name: Paketleri Derle (BreakC)
+      - name: Sadece Guncellenen Paketleri Derle (Max 15 Paket/Tur)
+        env:
+          GH_TOKEN: ${{ secrets.BREAKC_TOKEN }}
+          TARGET_REPO: ${{ github.repository_owner }}/base-repo
         run: |
           printf '\nCFLAGS="-march=x86-64-${{ matrix.arch }} -O3 -pipe -fno-plt -fexceptions -Wp,-D_FORTIFY_SOURCE=3 -Wformat -Werror=format-security -fstack-clash-protection -fcf-protection"\nCXXFLAGS="$CFLAGS -Wp,-D_GLIBCXX_ASSERTIONS"\nLDFLAGS="-Wl,-O1 -Wl,--sort-common -Wl,--as-needed -Wl,-z,relro -Wl,-z,now -Wl,-z,x86-64-${{ matrix.arch }}"\nRUSTFLAGS="-C opt-level=3 -C target-cpu=x86-64-${{ matrix.arch }}"\nOPTIONS=(strip docs !libtool !staticlibs emptydirs zipman purge !debug lto)\nPACKAGER="breakc (BreakCompiler) <comp@base-os.vercel.app>"\n' >> /etc/makepkg.conf
 
-          useradd -m builder
-          echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
-          mkdir -p /out
+          HOST="github.com"
+          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@${HOST}/${TARGET_REPO}.git" /storage
+          mkdir -p "/storage/${{ matrix.arch }}" /out
           chmod 777 /out
 
+          useradd -m builder
+          echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+
+          BUILT_COUNT=0
+          MAX_PER_RUN=15
+
           while IFS= read -r pkg || [ -n "$pkg" ]; do
+            [ "$BUILT_COUNT" -ge "$MAX_PER_RUN" ] && break
             pkg=$(echo "$pkg" | tr -d '\r' | xargs)
             [[ -z "$pkg" || "$pkg" == \#* ]] && continue
 
-            echo "=== Derleniyor: $pkg (${{ matrix.arch }}) ==="
+            # Arch guncel surumunu kontrol et
+            ARCH_VER=$(pacman -Si "$pkg" 2>/dev/null | awk '/^Version/ {print $3; exit}')
+            [ -z "$ARCH_VER" ] && continue
+
+            # Depoda ayni surum zaten varsa atla
+            if ls "/storage/${{ matrix.arch }}/${pkg}-${ARCH_VER}-"*.pkg.tar.zst 1> /dev/null 2>&1; then
+              continue
+            fi
+
+            echo "=== Yeni/Guncel Paket Bulundu: $pkg ($ARCH_VER) [${{ matrix.arch }}] ==="
             mkdir -p /build && cd /build
             rm -rf "$pkg"
             pkgctl repo clone --protocol=https "$pkg"
@@ -52,31 +71,25 @@ jobs:
             chown -R builder:builder .
             if su builder -c "makepkg -s --noconfirm --nocheck --skippgpcheck"; then
               cp *.pkg.tar.zst /out/
-            else
-              echo "UYARI: $pkg derlenemedi, sonraki pakete geciliyor..."
+              BUILT_COUNT=$((BUILT_COUNT + 1))
             fi
           done < "$GITHUB_WORKSPACE/packages.txt"
 
-      - name: Merkezi Depoya (Git) Yukle ve DB Guncelle
+      - name: Merkezi Depoya Yukle ve DB Guncelle
         env:
           GH_TOKEN: ${{ secrets.BREAKC_TOKEN }}
           TARGET_REPO: ${{ github.repository_owner }}/base-repo
         run: |
           if ! ls /out/*.pkg.tar.zst 1> /dev/null 2>&1; then
-            echo "Yuklenecek paket bulunamadi."
+            echo "Tum paketler zaten guncel, islem yapilmadi."
             exit 0
           fi
 
           git config --global user.name "breakc"
           git config --global user.email "comp@base-os.vercel.app"
 
-          HOST="github.com"
-          git clone "https://x-access-token:${GH_TOKEN}@${HOST}/${TARGET_REPO}.git" /storage
-          mkdir -p "/storage/${{ matrix.arch }}"
-
-          cp /out/*.pkg.tar.zst "/storage/${{ matrix.arch }}/"
-
           cd "/storage/${{ matrix.arch }}"
+          cp /out/*.pkg.tar.zst .
           repo-add "base-${{ matrix.arch }}.db.tar.gz" *.pkg.tar.zst
 
           rm -f "base-${{ matrix.arch }}.db" "base-${{ matrix.arch }}.files"
@@ -85,7 +98,7 @@ jobs:
 
           cd /storage
           git add .
-          git commit -m "Update ${{ matrix.arch }} packages via breakc" || exit 0
+          git commit -m "Incremental update ${{ matrix.arch }} via breakc" || exit 0
 
           for i in {1..5}; do
             git pull --rebase origin main && git push origin main && break
