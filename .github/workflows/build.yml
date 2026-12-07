@@ -20,18 +20,17 @@ jobs:
         arch: [v2, v3, v4]
 
     steps:
+      - name: Repoyu Cek
+        uses: actions/checkout@v4
+
       - name: Sistemi Guncelle ve Araclari Kur
         run: |
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Syu --noconfirm git devtools sudo base-devel
 
-      - name: Paketleri Cek ve Derle (BreakC)
-        env:
-          GH_TOKEN: ${{ secrets.BREAKC_TOKEN }}
+      - name: Paketleri Derle (BreakC)
         run: |
-          git clone "https://x-access-token:${GH_TOKEN}@https://github.com{{ github.repository }}.git" /work
-          
           printf '\nCFLAGS="-march=x86-64-${{ matrix.arch }} -O3 -pipe -fno-plt -fexceptions -Wp,-D_FORTIFY_SOURCE=3 -Wformat -Werror=format-security -fstack-clash-protection -fcf-protection"\nCXXFLAGS="$CFLAGS -Wp,-D_GLIBCXX_ASSERTIONS"\nLDFLAGS="-Wl,-O1 -Wl,--sort-common -Wl,--as-needed -Wl,-z,relro -Wl,-z,now -Wl,-z,x86-64-${{ matrix.arch }}"\nRUSTFLAGS="-C opt-level=3 -C target-cpu=x86-64-${{ matrix.arch }}"\nOPTIONS=(strip docs !libtool !staticlibs emptydirs zipman purge !debug lto)\nPACKAGER="breakc (BreakCompiler) <comp@base-os.vercel.app>"\n' >> /etc/makepkg.conf
 
           useradd -m builder
@@ -56,7 +55,7 @@ jobs:
             else
               echo "UYARI: $pkg derlenemedi, sonraki pakete geciliyor..."
             fi
-          done < "/work/packages.txt"
+          done < "$GITHUB_WORKSPACE/packages.txt"
 
       - name: Merkezi Depoya (Git) Yukle ve DB Guncelle
         env:
@@ -71,7 +70,8 @@ jobs:
           git config --global user.name "breakc"
           git config --global user.email "comp@base-os.vercel.app"
 
-          git clone "https://x-access-token:${GH_TOKEN}@https://github.com{TARGET_REPO}.git" /storage
+          HOST="github.com"
+          git clone "https://x-access-token:${GH_TOKEN}@${HOST}/${TARGET_REPO}.git" /storage
           mkdir -p "/storage/${{ matrix.arch }}"
 
           cp /out/*.pkg.tar.zst "/storage/${{ matrix.arch }}/"
