@@ -50,6 +50,24 @@ jobs:
           git clone --depth 1 "https://${HOST}/Base-Linux/break.git" break
           cd break
 
+          if [ "${{ matrix.arch }}" = "v4" ] && ! grep -q "avx512f" /proc/cpuinfo; then
+            cat << 'EOF' > /tmp/v4-cross.txt
+          [binaries]
+          c = 'gcc'
+          cpp = 'g++'
+          ar = 'ar'
+          strip = 'strip'
+          pkgconfig = 'pkg-config'
+
+          [host_machine]
+          system = 'linux'
+          cpu_family = 'x86_64'
+          cpu = 'x86-64-v4'
+          endian = 'little'
+          EOF
+            sed -i "s|arch-meson |arch-meson --cross-file /tmp/v4-cross.txt |g; s|meson setup |meson setup --cross-file /tmp/v4-cross.txt |g" PKGBUILD
+          fi
+
           sed -i "s/pkgdesc=\"\(.*\)\"/pkgdesc=\"\1 [x86-64-${{ matrix.arch }}]\"/" PKGBUILD
           chown -R builder:builder . /home/builder
           su builder -c "TMPDIR=/home/builder/tmp makepkg -s --noconfirm --nocheck --skippgpcheck"
