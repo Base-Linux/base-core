@@ -29,6 +29,7 @@ efivar
 elfutils
 expat
 fakeroot
+fastfetch
 file
 findutils
 flex
